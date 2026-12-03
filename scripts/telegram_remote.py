@@ -414,13 +414,41 @@ def call(method: str, params: Optional[Dict[str, Any]] = None,
         raise RuntimeError(f"Telegram {method} returned something unreadable: {exc}") from None
 
 
+# Pulsanti fissi sotto la casella di scrittura: ogni tocco manda il comando
+# scritto sul pulsante, che handle() già conosce. /stop manca di proposito.
+KEYBOARD = json.dumps({
+    "keyboard": [["/new", "/restart"], ["/model", "/agent"], ["/version", "/help"]],
+    "resize_keyboard": True,
+    "is_persistent": True,
+})
+
+# Il menu che si apre scrivendo "/" nel campo di testo.
+MENU = [
+    ("new", "Dimentica la conversazione e riparti da zero"),
+    ("restart", "Ricarica Jarvis"),
+    ("model", "Cambia il modello"),
+    ("agent", "Cambia chi risponde"),
+    ("version", "Quale versione risponde"),
+    ("help", "Come si usa"),
+]
+
+
+def publish_menu() -> None:
+    try:
+        call("setMyCommands", {"commands": json.dumps(
+            [{"command": c, "description": d} for c, d in MENU])})
+    except RuntimeError as exc:
+        log(f"could not publish the command menu: {exc}")
+
+
 def send(chat_id: int, text: str) -> None:
     """Reply, split across messages if the agent was talkative."""
     text = text.strip() or "(the agent returned nothing)"
     while text:
         chunk, text = text[:MAX_MESSAGE_CHARS], text[MAX_MESSAGE_CHARS:]
         try:
-            call("sendMessage", {"chat_id": chat_id, "text": chunk})
+            call("sendMessage", {"chat_id": chat_id, "text": chunk,
+                                 "reply_markup": KEYBOARD})
         except RuntimeError as exc:
             log(f"could not reply: {exc}")
             return
@@ -998,6 +1026,7 @@ def main() -> int:
         log(f"vault: {VAULT}")
         log(f"system: {system_version()}  ({SOURCE})")
         log(f"listening. {len(permitted)} allowed sender(s). Ctrl-C to stop.")
+        publish_menu()
 
     started_with = source_stamp()
     offset = load_offset()
