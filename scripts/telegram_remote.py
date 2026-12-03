@@ -739,9 +739,9 @@ def ask_agent(spec: Dict[str, Any], prompt: str,
     unrestricted = full_access()
     for bad in ([] if unrestricted else REFUSED):
         if bad in lowered:
-            return (f"Not from the phone. That asks for `{bad.strip()}`, which is "
-                    "either irreversible or reaches outside the vault, and you are "
-                    "not at a keyboard to catch a mistake. Ask me at the laptop.")
+            return (f"Non dal telefono. Questo chiede `{bad.strip()}`, che o non si "
+                    "può annullare o esce dal vault, e non sei davanti a una tastiera "
+                    "per accorgerti di un errore. Chiedimelo dal computer.")
 
     binary = spec["binary"]
     # Some agents print their whole event stream to stdout, so the final answer
@@ -780,10 +780,10 @@ def ask_agent(spec: Dict[str, Any], prompt: str,
         r = subprocess.run([binary, *args], cwd=str(VAULT), input=payload, env=env,
                            capture_output=True, text=True, timeout=AGENT_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return (f"Gave up after {AGENT_TIMEOUT // 60} minutes. The task may still "
-                "have half-finished, so check `git status` at the laptop.")
+        return (f"Ho rinunciato dopo {AGENT_TIMEOUT // 60} minuti. Il lavoro potrebbe "
+                "essere rimasto a metà: controlla `git status` dal computer.")
     except OSError as exc:
-        return f"Could not start the agent: {exc}"
+        return f"Non sono riuscito ad avviare l'agente: {exc}"
     finally:
         if last_message and last_message.exists():
             answer = last_message.read_text(encoding="utf-8", errors="replace").strip()
@@ -798,9 +798,9 @@ def ask_agent(spec: Dict[str, Any], prompt: str,
         if resume:
             save_session(spec["name"], None)
             log(f"{spec['name']} could not resume {resume}; thread dropped")
-            return ("That thread would not reopen, so I have started a fresh one. "
-                    "Ask again and it will work, without the earlier context.")
-        return f"The agent exited with an error.\n{(r.stderr or '').strip()[:1000]}"
+            return ("Quella conversazione non si è riaperta, quindi ne ho iniziata una nuova. "
+                    "Riscrivi e funzionerà, ma senza quello che ci eravamo detti prima.")
+        return f"L'agente si è fermato con un errore.\n{(r.stderr or '').strip()[:1000]}"
 
     # Codex mints its own id and announces it, so it is read back here.
     save_session(spec["name"], session_id or thread_id_from(r.stdout or "") or resume)
@@ -836,17 +836,17 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
         with typing(chat_id):
             attachment = download_attachment(file_id, suggested)
         if not attachment:
-            send(chat_id, "That would not download. Anything over 20MB has to "
-                          "go on the laptop.")
+            send(chat_id, "Non si è scaricato. Quello che supera i 20 MB va messo "
+                          "dal computer.")
             return
         if attachment.suffix.lower() in AUDIO_SUFFIXES:
             with typing(chat_id):
                 spoken = transcribe(attachment)
             if not spoken:
-                send(chat_id, f"Saved to Inbox as {attachment.name}, but I could "
-                              "not turn it into words. Either transcription is "
-                              "not set up on the laptop, or the recording was "
-                              "silent. See Telegram Remote.md.")
+                send(chat_id, f"Salvato nell'Inbox come {attachment.name}, ma non sono "
+                              "riuscito a trascriverlo. O la trascrizione non è "
+                              "attiva sul computer, o la registrazione era "
+                              "muta. Vedi Telegram Remote.md.")
                 return
             log(f"transcribed: {spoken[:150]}")
             # Echoed back because a wrong transcription otherwise looks like the
@@ -854,43 +854,43 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
             # `telegram_voice_echo: false` in vault.config.json turns it off, for an owner
             # who would rather not get a message about every voice note.
             if _paths.vault_config().get("telegram_voice_echo", True) is not False:
-                send(chat_id, f"Heard: {spoken}")
+                send(chat_id, f"Ho sentito: {spoken}")
             text = f"{spoken}\n\n{text}".strip() if text else spoken
             attachment = None  # a voice note is a message, not a file to read
         else:
-            text = (f"An attachment just arrived and is saved at "
-                    f"{attachment.relative_to(VAULT)}\nRead it, then: "
-                    f"{text or 'tell me what it is and what I should do with it.'}")
+            text = (f"È appena arrivato un allegato, salvato in "
+                    f"{attachment.relative_to(VAULT)}\nLeggilo, poi: "
+                    f"{text or 'dimmi che cosa è e cosa devo farne.'}")
 
     if not text:
-        send(chat_id, "Empty message. Send text, a photo, or a file.")
+        send(chat_id, "Messaggio vuoto. Manda un testo, una foto o un file.")
         return
     if attachment is None and text in ("/version", "/v"):
-        send(chat_id, f"System {system_version()}, {spec['name']} on "
-                      f"{spec.get('model') or 'its default model'}.\n\n"
-                      "If a fix was announced and this is not the version it "
-                      "shipped in, the laptop has not picked it up.")
+        send(chat_id, f"Motore {system_version()}, {spec['name']} con "
+                      f"{spec.get('model') or 'il modello di default'}.\n\n"
+                      "Se una correzione era stata annunciata e questa non è la "
+                      "versione che la contiene, il computer non l'ha ancora presa.")
         return
     if attachment is None and text in ("/restart", "/reload"):
-        send(chat_id, "Reloading.")
+        send(chat_id, "Mi ricarico.")
         raise Reload
     if attachment is None and text in ("/stop", "/quit"):
-        send(chat_id, "Stopping. The terminal on the laptop is now closed.")
+        send(chat_id, "Mi fermo. Il terminale sul computer ora è chiuso.")
         raise Stop
     if attachment is None and text in ("/new", "/reset", "/clear"):
         if load_session(spec["name"]):
             save_session(spec["name"], None)
-            send(chat_id, "Fresh start. I have forgotten the thread we were on.")
+            send(chat_id, "Si riparte da zero. Ho dimenticato la conversazione di prima.")
         else:
-            send(chat_id, "Already starting fresh.")
+            send(chat_id, "Si era già ripartiti da zero.")
         return
     if attachment is None and text.split()[0] == "/model":
         choice = text.partition(" ")[2].strip()
         if not choice:
-            send(chat_id, f"{spec['name']} is on {spec['model'] or 'its own default'}.\n\n"
-                          f"Change it with /model <name>, for example "
+            send(chat_id, f"{spec['name']} usa {spec['model'] or 'il suo modello di default'}.\n\n"
+                          f"Per cambiarlo scrivi /model <nome>, per esempio "
                           f"/model {DEFAULT_MODELS.get(spec['name'], 'sonnet')}\n"
-                          "/model default goes back to the fast one.")
+                          "/model default torna a quello veloce.")
             return
         wanted = "" if choice.lower() in ("default", "reset") else choice
         previous = spec.get("model", "")
@@ -898,72 +898,67 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
         probe = ask_agent(spec, "Reply with exactly: ready")
         if "ready" not in probe.lower()[:200]:
             spec["model"] = previous
-            send(chat_id, f"{choice} did not answer, so I have stayed on "
-                          f"{previous or 'the default'}.\n\n{probe[:300]}")
+            send(chat_id, f"{choice} non ha risposto, quindi sono rimasto su "
+                          f"{previous or 'quello di default'}.\n\n{probe[:300]}")
             return
         set_remote_model(spec["name"], spec["model"])
         # A thread belongs to the model that started it.
         save_session(spec["name"], None)
         log(f"model for {spec['name']} set to {spec['model']} from the phone")
-        send(chat_id, f"{spec['name']} is now on {spec['model']}. "
-                      "Starting a fresh thread, since a conversation cannot "
-                      "change model halfway.")
+        send(chat_id, f"{spec['name']} ora usa {spec['model']}. "
+                      "Parto con una conversazione nuova, perché una conversazione "
+                      "non può cambiare modello a metà.")
         return
     if attachment is None and text.split()[0] == "/agent":
         choice = text.partition(" ")[2].strip().lower()
         if not choice:
-            send(chat_id, f"Answering as {spec['name']}.\n\n"
-                          f"Switch with: /agent "
-                          f"{' or /agent '.join(sorted(AGENTS))}")
+            send(chat_id, f"Ti risponde {spec['name']}.\n\n"
+                          f"Per cambiare scrivi: /agent "
+                          f"{' oppure /agent '.join(sorted(AGENTS))}")
             return
         if choice not in AGENTS:
-            send(chat_id, f"I only know {', '.join(sorted(AGENTS))}.")
+            send(chat_id, f"Conosco solo {', '.join(sorted(AGENTS))}.")
             return
         if choice == spec["name"]:
-            send(chat_id, f"Already {choice}.")
+            send(chat_id, f"Ti risponde già {choice}.")
             return
         try:
             fresh = agent_spec(choice)
         except SystemExit as exc:
-            send(chat_id, f"Cannot switch to {choice}.\n\n{exc}")
+            send(chat_id, f"Non posso passare a {choice}.\n\n{exc}")
             return
         set_remote_agent(choice)
         # Mutated rather than rebound: the polling loop holds this same dict.
         spec.clear()
         spec.update(fresh)
         log(f"agent switched to {choice} from the phone")
-        carried = "picking up where you left off" if load_session(choice) else "starting fresh"
-        send(chat_id, f"Now answering as {choice} on "
-                      f"{fresh.get('model') or 'its default model'}, {carried}. "
-                      "A thread belongs to one agent and cannot move between them. "
-                      "This survives a restart.")
+        carried = "riprendo da dove eravamo" if load_session(choice) else "parto da zero"
+        send(chat_id, f"Ora ti risponde {choice} con "
+                      f"{fresh.get('model') or 'il modello di default'}, {carried}. "
+                      "Una conversazione appartiene a un solo agente e non si può "
+                      "spostare. Resta così anche dopo un riavvio.")
         return
     if attachment is None and text in ("/start", "/help"):
-        send(chat_id, "This is your vault, with the same agent you get at the "
-                      "laptop. Ask it anything you would ask there.\n\n"
-                      "It can read and write your notes, search the web, read "
-                      "your mail and calendar, and commit its work.\n\n"
-                      "Send a photo or a file and it lands in your Inbox and "
-                      "gets read. Add a caption to say what you want done with "
-                      "it. Voice notes are saved but not understood: nothing "
-                      "here transcribes audio yet.\n\n"
-                      "It cannot delete files, force push, install anything or "
-                      "spend money from here. Those need you at the laptop.\n\n"
-                      "It remembers the conversation, so you can ask a "
-                      "follow-up without repeating yourself. After three hours "
-                      "quiet it starts fresh on its own.\n\n"
-                      f"Answering as {spec['name']} on "
-                      f"{spec.get('model') or 'its default model'}.\n"
-                      "/agent changes who answers, /model changes which one.\n"
-                      "/new forgets the thread and starts clean.\n"
-                      "/version says which build is answering.\n"
-                      "/restart reloads after an update, though it does that "
-                      "by itself.\n"
-                      "/stop ends the session on the laptop.")
+        send(chat_id, "Questo è il tuo vault, con lo stesso agente che hai al "
+                      "computer. Chiedigli quello che chiederesti lì.\n\n"
+                      "Può leggere e scrivere le note, cercare sul web, leggere "
+                      "posta e calendario, e salvare il suo lavoro.\n\n"
+                      "Se mandi una foto o un file, finisce nell'Inbox e viene "
+                      "letto. Aggiungi una didascalia per dire cosa farne. "
+                      "I vocali vengono trascritti se la trascrizione è attiva.\n\n"
+                      "Ricorda la conversazione, quindi puoi fare una domanda "
+                      "di seguito senza ripetere tutto.\n\n"
+                      f"Ti risponde {spec['name']} con "
+                      f"{spec.get('model') or 'il modello di default'}.\n"
+                      "/agent cambia chi risponde, /model cambia il modello.\n"
+                      "/new dimentica la conversazione e riparte da zero.\n"
+                      "/version dice quale versione risponde.\n"
+                      "/restart ricarica dopo un aggiornamento, anche se lo fa da solo.\n"
+                      "/stop chiude la sessione sul computer.")
         return
     if attachment is None and len(text) > MAX_PROMPT_CHARS:
-        send(chat_id, f"That is {len(text)} characters and I cap at "
-                      f"{MAX_PROMPT_CHARS}. Send it in pieces.")
+        send(chat_id, f"Sono {len(text)} caratteri e il mio limite è "
+                      f"{MAX_PROMPT_CHARS}. Mandalo a pezzi.")
         return
 
     log(f"IN  from {name}: {text[:200]}")

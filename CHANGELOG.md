@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.15 (2026-12-03)
+
+**Changed**
+
+- **The Telegram bot's own messages are now in Italian** (errors, `/help`, `/model`, `/agent`, the voice-note echo and the rest). The agent's answers were already in whatever language the vault uses.
+
+---
+
 ## Jarvis v1.14 (2026-12-03)
 
 **Added**
