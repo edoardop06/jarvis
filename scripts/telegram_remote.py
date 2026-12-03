@@ -417,7 +417,7 @@ def call(method: str, params: Optional[Dict[str, Any]] = None,
 # Pulsanti fissi sotto la casella di scrittura: ogni tocco manda il comando
 # scritto sul pulsante, che handle() già conosce. /stop manca di proposito.
 KEYBOARD = json.dumps({
-    "keyboard": [["/new", "/restart"], ["/model", "/agent"], ["/version", "/help"]],
+    "keyboard": [["/new", "/restart"], ["/model", "/clear"], ["/version", "/help"]],
     "resize_keyboard": True,
     "is_persistent": True,
 })

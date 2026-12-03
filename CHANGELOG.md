@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.17 (2026-12-03)
+
+**Changed**
+
+- **Pulsanti del bot di Telegram: /agent lascia il posto a /clear.** Il pulsante /agent serviva poco; al suo posto c'è /clear, che dimentica la conversazione come /new. Scritto a mano, /agent funziona ancora.
+
+---
+
 ## Jarvis v1.16 (2026-12-03)
 
 **Added**
