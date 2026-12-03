@@ -576,6 +576,38 @@ def transcribe(audio: Path) -> Optional[str]:
     return " ".join((r.stdout or "").split()).strip() or None
 
 
+POLISH_PROMPT = (
+    "Sei un correttore di trascrizioni vocali in italiano. Ricevi il testo grezzo di "
+    "un vocale e rispondi SOLO con il testo corretto: sistema parole sentite male, "
+    "punteggiatura e frasi spezzate, senza aggiungere, togliere o interpretare nulla. "
+    "Se un punto è dubbio, lascialo com'è. Non rispondere al contenuto e non commentare."
+)
+
+
+def polish_transcription(spoken: str, spec: Optional[Dict[str, Any]]) -> str:
+    """Raw speech-to-text, tidied by the small Claude model before the agent reads it.
+
+    Whisper mishears words and breaks sentences; the agent would otherwise act on
+    the mistakes. Any failure returns the raw text, so a voice note is never lost.
+    Runs from a scratch directory with no tools, so it cannot touch the vault.
+    """
+    if not spec or spec.get("name") != "claude":
+        return spoken
+    try:
+        with tempfile.TemporaryDirectory() as scratch:
+            r = subprocess.run(
+                [spec["binary"], "--print", "--model", "haiku", "--tools", "",
+                 "--system-prompt", POLISH_PROMPT],
+                cwd=scratch, input=spoken, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return spoken
+    cleaned = (r.stdout or "").strip()
+    # A reply far longer than the input means the model answered instead of correcting.
+    if r.returncode != 0 or not cleaned or len(cleaned) > 2 * len(spoken) + 40:
+        return spoken
+    return cleaned
+
+
 def attachment_of(message: Dict[str, Any]) -> tuple[Optional[str], str]:
     """The file id and a name for whatever is attached, if anything is."""
     if message.get("photo"):
@@ -885,6 +917,9 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
                               "muta. Vedi Telegram Remote.md.")
                 return
             log(f"transcribed: {spoken[:150]}")
+            with typing(chat_id):
+                spoken = polish_transcription(spoken, spec)
+            log(f"polished: {spoken[:150]}")
             # Echoed back because a wrong transcription otherwise looks like the
             # agent misunderstanding, and the owner cannot tell which happened.
             # `telegram_voice_echo: false` in vault.config.json turns it off, for an owner

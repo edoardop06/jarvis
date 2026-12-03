@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.19 (2026-12-03)
+
+**Changed**
+
+- **I vocali arrivano all'agente già rimessi a posto.** Dopo la trascrizione, il modello piccolo di Claude (Haiku) corregge parole sentite male, punteggiatura e frasi spezzate, senza cambiare il senso. Se non riesce, l'agente legge la trascrizione com'è.
+
+---
+
 ## Jarvis v1.18 (2026-12-03)
 
 **Changed**
