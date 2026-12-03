@@ -14,7 +14,7 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 **Fixed**
 
-- **I vocali in italiano non vengono più trasformati in inglese.** La trascrizione partiva senza dire in che lingua si parlava e finiva in un inglese approssimativo, che l'agente leggeva al posto delle parole vere. Ora usa la lingua scritta in `primary_language` di `vault.config.json` (se manca, la riconosce da sola).
+- **I vocali in italiano non vengono più trasformati in inglese.** La trascrizione partiva senza dire in che lingua si parlava e finiva in un inglese approssimativo, che l'agente leggeva al posto delle parole vere. Ora usa la lingua scritta in `primary_language` di `vault.config.json` (se manca, la riconosce da sola). Inoltre la pulizia di Haiku non può più rispondere al posto tuo: il testo le arriva come cosa da correggere, e se il risultato non somiglia all'originale si tiene la trascrizione grezza.
 
 ---
 
