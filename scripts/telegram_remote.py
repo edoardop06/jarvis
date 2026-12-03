@@ -415,13 +415,10 @@ def call(method: str, params: Optional[Dict[str, Any]] = None,
         raise RuntimeError(f"Telegram {method} returned something unreadable: {exc}") from None
 
 
-# Pulsanti fissi sotto la casella di scrittura: ogni tocco manda il comando
-# scritto sul pulsante, che handle() già conosce. /stop manca di proposito.
-KEYBOARD = json.dumps({
-    "keyboard": [["/restart", "/model"], ["/effort", "/clear"], ["/help"]],
-    "resize_keyboard": True,
-    "is_persistent": True,
-})
+# Niente pulsanti fissi sotto la casella di scrittura (tolti su richiesta del
+# proprietario, v1.21): i comandi stanno solo nel menu a tendina. Ogni risposta
+# manda "remove_keyboard", così anche i pulsanti rimasti da prima spariscono.
+KEYBOARD = json.dumps({"remove_keyboard": True})
 
 # Il menu che si apre scrivendo "/" nel campo di testo.
 MENU = [

@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.21 (2026-12-03)
+
+**Changed**
+
+- **Niente più pulsanti fissi sotto la casella di scrittura del bot Telegram.** Davano fastidio aprendo la chat. I comandi restano tutti nel menu a tendina (il pulsante a sinistra della casella). I pulsanti rimasti da prima spariscono alla prima risposta. Solo /effort mostra, per una volta, i livelli da scegliere.
+
+---
+
 ## Jarvis v1.20 (2026-12-03)
 
 **Fixed**
