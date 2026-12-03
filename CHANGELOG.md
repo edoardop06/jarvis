@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.14 (2026-12-03)
+
+**Added**
+
+- **You can turn off the "Heard:" message after a voice note.** Put `"telegram_voice_echo": false` in `vault.config.json` and the bot answers the voice note directly, without first repeating what it heard. On by default.
+
+---
+
 ## Jarvis v1.13 (2026-12-03)
 
 **Added**

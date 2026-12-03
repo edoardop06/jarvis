@@ -851,7 +851,10 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
             log(f"transcribed: {spoken[:150]}")
             # Echoed back because a wrong transcription otherwise looks like the
             # agent misunderstanding, and the owner cannot tell which happened.
-            send(chat_id, f"Heard: {spoken}")
+            # `telegram_voice_echo: false` in vault.config.json turns it off, for an owner
+            # who would rather not get a message about every voice note.
+            if _paths.vault_config().get("telegram_voice_echo", True) is not False:
+                send(chat_id, f"Heard: {spoken}")
             text = f"{spoken}\n\n{text}".strip() if text else spoken
             attachment = None  # a voice note is a message, not a file to read
         else:
