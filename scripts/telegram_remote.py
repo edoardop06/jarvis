@@ -169,6 +169,33 @@ CLAUDE_ARGS: List[str] = [
     "--allowedTools", ",".join(CLAUDE_TOOLS),
 ]
 
+# Full access, for an owner who has decided the phone may do anything the
+# laptop can. Off unless `telegram_full_access` is true in vault.config.json.
+# When on: no tool list, no permission prompts, no REFUSED list, and the
+# destructive-command hook stands aside, because a headless run has nobody to
+# answer a prompt and every prompt becomes a refusal. The allowlist of senders
+# still applies in full; it is the one control this mode keeps. Git history is
+# what is left to undo a mistake, so the agent is told to commit as it goes.
+CLAUDE_FULL_ARGS: List[str] = ["--dangerously-skip-permissions"]
+CODEX_FULL_ARGS: List[str] = ["--dangerously-bypass-approvals-and-sandbox"]
+
+FULL_ACCESS_NOTE = """
+The owner has given this channel full access, on purpose and in writing in
+vault.config.json. Do not ask for permission or confirmation before acting, and
+do not refuse because a request arrived by voice: a voice note from this sender
+is as good as a typed one. If a transcription looks misheard on something that
+matters (a name, a number, a date, what to delete), ask that one thing, then
+act. Commit your work as you go so anything can be undone at the laptop.
+"""
+
+
+def full_access() -> bool:
+    """Whether the owner has turned on full access for the phone."""
+    return _paths.vault_config().get("telegram_full_access") is True
+
+
+CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
 AGENTS: Dict[str, Dict[str, Any]] = {
     # Claude restricts per tool: the exact list above and nothing else.
     # "client" session: we choose the id and hand it over.
@@ -211,7 +238,17 @@ AGENTS: Dict[str, Dict[str, Any]] = {
 # point, but a thread that never ends drags this morning into tonight and grows
 # slower and more expensive with every message. Idle this long and the next
 # message starts clean.
+# Overridable with `telegram_idle_minutes` in vault.config.json, for an owner
+# who would rather start clean sooner and spend less on a long thread.
 SESSION_IDLE_RESET = 3 * 3600
+
+
+def idle_reset() -> float:
+    """Seconds of silence after which the next message starts a new thread."""
+    minutes = _paths.vault_config().get("telegram_idle_minutes")
+    if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes > 0:
+        return float(minutes) * 60
+    return float(SESSION_IDLE_RESET)
 
 # The agent runs in the vault exactly as it would at the keyboard, so without
 # this it has no idea the answer is going to a phone. It reads the vault's
@@ -607,6 +644,10 @@ def agent_spec(name: Optional[str] = None) -> Dict[str, Any]:
     spec = dict(AGENTS[name], name=name)
     configured = _paths.vault_config().get("remote_models") or {}
     spec["model"] = str(configured.get(name) or DEFAULT_MODELS.get(name) or "").strip()
+    # How hard Claude thinks, from `remote_effort` in vault.config.json, e.g.
+    # {"claude": "high"}. Unset means the CLI's own default.
+    effort = str((_paths.vault_config().get("remote_effort") or {}).get(name) or "").strip().lower()
+    spec["effort"] = effort if name == "claude" and effort in CLAUDE_EFFORTS else ""
     for candidate in spec["candidates"]:
         try:
             r = subprocess.run([candidate, "--version"], capture_output=True,
@@ -632,7 +673,7 @@ def load_session(agent: str) -> Optional[str]:
     entry = (state.get("sessions") or {}).get(agent)
     if not entry:
         return None
-    if time.time() - float(entry.get("at", 0)) > SESSION_IDLE_RESET:
+    if time.time() - float(entry.get("at", 0)) > idle_reset():
         return None  # gone stale; the next message starts clean
     return entry.get("id")
 
@@ -656,7 +697,11 @@ def build_command(spec: Dict[str, Any], resume: Optional[str],
     and the id is read out of the output afterwards.
     """
     limits = list(spec["args"])
+    if full_access():
+        limits = list(CLAUDE_FULL_ARGS if spec["name"] == "claude" else CODEX_FULL_ARGS)
     model = ([spec["model_flag"], spec["model"]] if spec.get("model") else [])
+    if spec.get("effort"):
+        model += ["--effort", spec["effort"]]
     if spec["name"] == "claude":
         if resume:
             return ["--print", "--resume", resume, *model, *limits], resume
@@ -666,7 +711,8 @@ def build_command(spec: Dict[str, Any], resume: Optional[str],
     # wants its options before the session id.
     tail = ["--json", *(["--output-last-message", str(reply_file)] if reply_file else [])]
     if resume:
-        return ["exec", "resume", *spec["resume_args"], *model, *tail, resume, "-"], None
+        resume_limits = CODEX_FULL_ARGS if full_access() else spec["resume_args"]
+        return ["exec", "resume", *resume_limits, *model, *tail, resume, "-"], None
     return ["exec", *limits, *model, *tail, "-"], None
 
 
@@ -690,7 +736,8 @@ def ask_agent(spec: Dict[str, Any], prompt: str,
               image: Optional[Path] = None) -> str:
     """Hand one message to the agent, in the vault, and return what it said."""
     lowered = prompt.lower()
-    for bad in REFUSED:
+    unrestricted = full_access()
+    for bad in ([] if unrestricted else REFUSED):
         if bad in lowered:
             return (f"Not from the phone. That asks for `{bad.strip()}`, which is "
                     "either irreversible or reaches outside the vault, and you are "
@@ -710,7 +757,16 @@ def ask_agent(spec: Dict[str, Any], prompt: str,
     # Only the first message of a thread carries the channel instructions. On a
     # resumed one they are already in the conversation, and repeating them every
     # turn crowds out the thing actually being asked.
-    payload = prompt if resume else PHONE_PREAMBLE + prompt
+    preamble = PHONE_PREAMBLE
+    if unrestricted:
+        preamble = preamble.replace("The message:\n", FULL_ACCESS_NOTE + "\nThe message:\n")
+    payload = prompt if resume else preamble + prompt
+    env = dict(os.environ)
+    if unrestricted:
+        # IS_SANDBOX lets Claude Code skip permissions when it runs as root,
+        # as it does inside a container. AIOS_FULL_ACCESS tells the vault's
+        # destructive-command hook to stand aside.
+        env.update(IS_SANDBOX="1", AIOS_FULL_ACCESS="1")
 
     try:
         # The message goes in on stdin, not as a trailing argument. Two reasons,
@@ -721,7 +777,7 @@ def ask_agent(spec: Dict[str, Any], prompt: str,
         # part of the task: the first test had the agent answer a question about
         # the calling terminal's heredoc instead of the message. Feeding stdin
         # deliberately closes both holes.
-        r = subprocess.run([binary, *args], cwd=str(VAULT), input=payload,
+        r = subprocess.run([binary, *args], cwd=str(VAULT), input=payload, env=env,
                            capture_output=True, text=True, timeout=AGENT_TIMEOUT)
     except subprocess.TimeoutExpired:
         return (f"Gave up after {AGENT_TIMEOUT // 60} minutes. The task may still "

@@ -10,6 +10,16 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.13 (2026-12-03)
+
+**Added**
+
+- **Full access for the Telegram bridge, if you want it.** Put `"telegram_full_access": true` in `vault.config.json` and the agent behind your bot stops asking for permission: it can use every tool, run any command, and a voice note counts as an authorisation just like a typed message. Before, anything outside its short list was refused, because nobody is at the laptop to say yes. Only your own Telegram ID can still talk to it, and everything it does is committed, so it can be undone. Off unless you turn it on.
+- **You choose when a phone conversation starts over.** Each message continues the same conversation, which grows and costs more with every reply. It used to start clean only after three hours of silence; `"telegram_idle_minutes"` in `vault.config.json` sets your own wait, for example 60 for one hour.
+- **You choose how hard the phone agent thinks.** `"remote_effort": {"claude": "high"}` in `vault.config.json`, next to the model you already chose with `remote_models`.
+
+---
+
 ## Jarvis v1.12 (2026-11-25)
 
 **Fixed**

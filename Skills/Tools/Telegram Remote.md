@@ -3,7 +3,7 @@ id: tool-telegram-remote
 type: tool
 status: draft
 domain: ai_os
-updated: 2026-08-07
+updated: 2026-12-03
 summary: "Answer the vault from a phone over Telegram, with the full agent behind it."
 triggers: "telegram, from my phone, on the go, remote, message the vault, away from the laptop"
 expose: true
@@ -39,6 +39,20 @@ Second layer, not the wall:
 - A refusal list blocks `rm`, `git reset --hard`, `git push --force`, `--no-verify`, `sudo`, package installs and `curl` before the agent ever sees the message.
 - Every message in and reply out is appended to `logs/telegram_remote.log`.
 - The vault is a git repository and the agent commits, so anything written from the phone can be undone at the laptop.
+
+### Full access, if the owner chooses it
+
+Set `"telegram_full_access": true` in `vault.config.json` and the phone can do anything the laptop can: no tool list, no permission prompts, no refusal list, and the destructive-command check stands aside for these runs. A headless run has nobody to answer a prompt, so without this every prompt turns into a refusal at the worst moment, typically while the owner is driving.
+
+What stays: the sender allowlist above, in full, and git history. The agent is told that a voice note counts as much as a typed message, to ask only when a transcription looks misheard on something that matters, and to commit as it goes. Off by default; the restricted profile above is what a new vault gets.
+
+### Which model, and how hard it thinks
+
+`remote_models` in `vault.config.json` picks the model (`{"claude": "opus"}`), and `remote_effort` how hard Claude thinks: `{"claude": "high"}`, one of low, medium, high, xhigh, max. A stronger model and more effort answer better and cost more on every message.
+
+### How long a conversation lasts
+
+Each message continues the same conversation, so it grows and every reply costs more. After three hours of silence the next message starts clean; `"telegram_idle_minutes": 60` in `vault.config.json` makes that one hour. `/new` from the phone starts clean at once.
 
 ---
 

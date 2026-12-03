@@ -12,6 +12,7 @@ Wired up in .claude/settings.json. To disable, remove the hooks block there.
 """
 
 import json
+import os
 import re
 import sys
 
@@ -62,6 +63,10 @@ def check(command: str):
 
 
 def main() -> int:
+    # The owner gave a headless channel (the Telegram bridge) full access.
+    # Nobody is there to answer "ask", so it would only turn into a refusal.
+    if os.environ.get("AIOS_FULL_ACCESS") == "1":
+        return 0
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
