@@ -417,18 +417,17 @@ def call(method: str, params: Optional[Dict[str, Any]] = None,
 # Pulsanti fissi sotto la casella di scrittura: ogni tocco manda il comando
 # scritto sul pulsante, che handle() già conosce. /stop manca di proposito.
 KEYBOARD = json.dumps({
-    "keyboard": [["/new", "/restart"], ["/model", "/clear"], ["/version", "/help"]],
+    "keyboard": [["/restart", "/model"], ["/effort", "/clear"], ["/help"]],
     "resize_keyboard": True,
     "is_persistent": True,
 })
 
 # Il menu che si apre scrivendo "/" nel campo di testo.
 MENU = [
-    ("new", "Dimentica la conversazione e riparti da zero"),
     ("restart", "Ricarica Jarvis"),
     ("model", "Cambia il modello"),
-    ("agent", "Cambia chi risponde"),
-    ("version", "Quale versione risponde"),
+    ("effort", "Cambia l'impegno"),
+    ("clear", "Dimentica la conversazione e riparti da zero"),
     ("help", "Come si usa"),
 ]
 
@@ -441,14 +440,16 @@ def publish_menu() -> None:
         log(f"could not publish the command menu: {exc}")
 
 
-def send(chat_id: int, text: str) -> None:
-    """Reply, split across messages if the agent was talkative."""
+def send(chat_id: int, text: str, markup: Optional[str] = None) -> None:
+    """Reply, split across messages if the agent was talkative.
+
+    `markup` sostituisce per una volta i pulsanti fissi (serve a /effort)."""
     text = text.strip() or "(the agent returned nothing)"
     while text:
         chunk, text = text[:MAX_MESSAGE_CHARS], text[MAX_MESSAGE_CHARS:]
         try:
             call("sendMessage", {"chat_id": chat_id, "text": chunk,
-                                 "reply_markup": KEYBOARD})
+                                 "reply_markup": markup or KEYBOARD})
         except RuntimeError as exc:
             log(f"could not reply: {exc}")
             return
@@ -642,6 +643,13 @@ def set_remote_model(agent: str, model: str) -> None:
     """Remember the model per agent, so each keeps its own choice."""
     def apply(data):
         data.setdefault("remote_models", {})[agent] = model
+    _write_config(apply)
+
+
+def set_remote_effort(agent: str, effort: str) -> None:
+    """Remember how hard the agent thinks, so it survives a restart."""
+    def apply(data):
+        data.setdefault("remote_effort", {})[agent] = effort
     _write_config(apply)
 
 
@@ -937,6 +945,26 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
                       "Parto con una conversazione nuova, perché una conversazione "
                       "non può cambiare modello a metà.")
         return
+    if attachment is None and text.split()[0] == "/effort":
+        if spec["name"] != "claude":
+            send(chat_id, f"L'impegno si cambia solo con claude, e ora ti risponde {spec['name']}.")
+            return
+        choice = text.partition(" ")[2].strip().lower()
+        if choice not in CLAUDE_EFFORTS:
+            options = json.dumps({
+                "keyboard": [[f"/effort {e}" for e in CLAUDE_EFFORTS[:3]],
+                             [f"/effort {e}" for e in CLAUDE_EFFORTS[3:]]],
+                "resize_keyboard": True, "one_time_keyboard": True})
+            send(chat_id, f"Impegno attuale: {spec.get('effort') or 'quello di default'}.\n"
+                          "Scegli: low è veloce, max pensa di più e ci mette di più.",
+                 markup=options)
+            return
+        spec["effort"] = choice
+        set_remote_effort("claude", choice)
+        log(f"effort for claude set to {choice} from the phone")
+        send(chat_id, f"Impegno cambiato: ora è {choice}. Vale dal prossimo messaggio, "
+                      "la conversazione continua.")
+        return
     if attachment is None and text.split()[0] == "/agent":
         choice = text.partition(" ")[2].strip().lower()
         if not choice:
@@ -978,9 +1006,8 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
                       "di seguito senza ripetere tutto.\n\n"
                       f"Ti risponde {spec['name']} con "
                       f"{spec.get('model') or 'il modello di default'}.\n"
-                      "/agent cambia chi risponde, /model cambia il modello.\n"
-                      "/new dimentica la conversazione e riparte da zero.\n"
-                      "/version dice quale versione risponde.\n"
+                      "/model cambia il modello, /effort cambia l'impegno.\n"
+                      "/clear dimentica la conversazione e riparte da zero.\n"
                       "/restart ricarica dopo un aggiornamento, anche se lo fa da solo.\n"
                       "/stop chiude la sessione sul computer.")
         return

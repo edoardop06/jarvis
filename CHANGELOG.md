@@ -10,6 +10,18 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.18 (2026-12-03)
+
+**Changed**
+
+- **Pulsanti del bot di Telegram rivisti.** Restano /restart, /model, /effort, /clear e /help. /new e /version non hanno più il pulsante (/new faceva la stessa cosa di /clear). Il menu che si apre scrivendo "/" mostra gli stessi comandi dei pulsanti. /new, /version e /agent funzionano ancora se scritti a mano.
+
+**Added**
+
+- **/effort cambia l'impegno di Claude dal telefono.** Un tocco mostra i cinque livelli (low, medium, high, xhigh, max), la scelta resta anche dopo un riavvio e la conversazione continua.
+
+---
+
 ## Jarvis v1.17 (2026-12-03)
 
 **Changed**
