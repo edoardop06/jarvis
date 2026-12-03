@@ -538,6 +538,15 @@ WHISPER_MODELS = [
 ]
 
 
+def _voice_language() -> str:
+    """The spoken language, from `primary_language` in vault.config.json.
+
+    whisper-cli assumes English when told nothing, and turns other languages into
+    broken English. "auto" is the fallback when the vault does not say.
+    """
+    return str(_paths.vault_config().get("primary_language") or "auto")
+
+
 def transcribe(audio: Path) -> Optional[str]:
     """Turn a voice note into text, entirely on this machine.
 
@@ -564,7 +573,8 @@ def transcribe(audio: Path) -> Optional[str]:
         # -nt strips timestamps, -np strips the progress banner, so stdout is
         # the words and nothing else.
         r = subprocess.run(
-            ["whisper-cli", "-m", str(model), "-f", str(wav), "-nt", "-np"],
+            ["whisper-cli", "-m", str(model), "-l", _voice_language(), "-f", str(wav),
+             "-nt", "-np"],
             capture_output=True, text=True, timeout=600)
     except (OSError, subprocess.SubprocessError) as exc:
         log(f"transcription failed: {type(exc).__name__}")

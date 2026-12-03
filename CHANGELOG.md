@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.20 (2026-12-03)
+
+**Fixed**
+
+- **I vocali in italiano non vengono più trasformati in inglese.** La trascrizione partiva senza dire in che lingua si parlava e finiva in un inglese approssimativo, che l'agente leggeva al posto delle parole vere. Ora usa la lingua scritta in `primary_language` di `vault.config.json` (se manca, la riconosce da sola).
+
+---
+
 ## Jarvis v1.19 (2026-12-03)
 
 **Changed**
