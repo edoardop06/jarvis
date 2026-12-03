@@ -10,6 +10,16 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.22 (2026-12-03)
+
+**Changed**
+
+- **I vocali si trascrivono tre volte più in fretta e con meno errori.** Se sulla macchina c'è Parakeet (un modello di riconoscimento vocale che gira con whisper.cpp), il bot usa quello invece di Whisper: provato su vocali veri in italiano, un vocale di 16 secondi passa da 12-15 secondi a 4-5, e parole come "Haiku" o "approvati" escono giuste. Senza Parakeet tutto funziona come prima.
+- **La pulizia dei vocali segue le regole della tua dettatura.** Se `vault.config.json` indica un file di regole (`voice_rules`) e un vocabolario (`voice_vocabulary`), Haiku riscrive il vocale con quelli, come fa un programma di dettatura; un Haiku resta sempre acceso in attesa, così non si aspetta che parta. All'agente arriva il testo riscritto e, sotto, quello grezzo, per accorgersi se la riscrittura ha cambiato qualcosa. Tutto il giro sta in `scripts/voice.py`, usabile anche da altri bot.
+- **Un modello diverso per un messaggio solo.** Con `telegram_model_words` in `vault.config.json` (per esempio `{"opus": "claude-opus-5-5"}`), un messaggio che contiene quella parola lo fa quel modello; il messaggio dopo torna al solito, e la conversazione continua.
+
+---
+
 ## Jarvis v1.21 (2026-12-03)
 
 **Changed**

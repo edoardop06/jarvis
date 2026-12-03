@@ -219,11 +219,14 @@ It goes to the inbox rather than a temp folder deliberately. A photo of a letter
 
 ### Voice notes
 
-Speak instead of typing. The recording is transcribed on the laptop, the words are echoed back as "Heard: ...", and the agent answers them. Verified end to end by the vault's owner on 2026-08-07, from a phone, transcript correct.
+Speak instead of typing. The recording is transcribed on the machine running the bridge, tidied up by a small model, and the agent answers it. Verified end to end by the vault's owner on 2026-08-07, from a phone, transcript correct. The steps live in `scripts/voice.py`, so any other bot in the vault can use the same ones.
 
-**It runs entirely on this machine and nothing is uploaded.** A voice note is often dictated somewhere private, and a local model keeps it that way. It also costs nothing per use and works with no internet.
+**Transcription runs entirely on this machine and nothing is uploaded.** A voice note is often dictated somewhere private, and a local model keeps it that way. It also costs nothing per use.
 
-Neither agent reads sound, so this is a separate step in front of them. It needs three things:
+Two engines, picked automatically:
+
+- **Parakeet** (preferred): whisper.cpp's `parakeet-cli` with a `ggml-parakeet-tdt-0.6b-v3-*.bin` model in `~/.cache/whisper-cpp/`. Measured 2026-12-03 on a small office server (Intel N100) on real Italian voice notes: a 16-second note in 4-5 seconds against 12-15 for Whisper small, with fewer misheard words. It recognises 25 European languages on its own. Build `parakeet-cli` from whisper.cpp (`cmake --build build --target parakeet-cli`) and download the q8_0 model from huggingface.co/ggml-org/parakeet-GGUF.
+- **Whisper**, the fallback:
 
 ```
 brew install whisper-cpp ffmpeg
@@ -232,11 +235,13 @@ curl -L -o ~/.cache/whisper-cpp/ggml-base.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
 ```
 
-`ggml-base.bin` is 141MB and multilingual. Drop `ggml-small.bin` into the same folder for better accuracy on accents and it is preferred automatically.
+`ggml-base.bin` is 141MB and multilingual. Drop `ggml-small.bin` into the same folder for better accuracy on accents and it is preferred automatically. It is told the language from `primary_language` in `vault.config.json`.
 
-Missing any of the three is not treated as an error: the voice note is still saved and the reply says transcription is not set up.
+Missing all of them is not treated as an error: the voice note is still saved and the reply says transcription is not set up.
 
-**The transcript is always echoed back.** Without that, a misheard word looks like the agent misunderstanding you, and there is no way to tell which happened.
+**The tidy-up.** When the agent is Claude, the raw words are rewritten by Claude Haiku through Claude Code, the way a dictation app does: misheard words, punctuation, false starts, spoken lists. The rules come from the file named by `voice_rules` in `vault.config.json` (a dictation app's own rules, if the owner has one) plus the words in `voice_vocabulary` (a JSON list of words, or `{"voci": [{"parola": ..., "sbagliate": [...]}]}`); without them a generic rule set is used. One Haiku process is kept started and waiting, because starting one costs seconds. The agent receives the rewrite and, underneath, the raw words, so it can catch a rewrite that changed something. Any failure falls back to the raw words.
+
+**The transcript is echoed back** unless `telegram_voice_echo` is `false` in `vault.config.json`. Without it, a misheard word looks like the agent misunderstanding you, and there is no way to tell which happened.
 
 ---
 
@@ -268,6 +273,7 @@ Change it from the phone:
 - `/model` shows the current one
 - `/model sonnet` switches, for a question that deserves more thought
 - `/model default` goes back to the fast one
+- For one message only: with `"telegram_model_words": {"opus": "claude-opus-5-5"}` in `vault.config.json`, a message that contains the word *opus* runs on that model, and the next one is back on the usual model. The conversation carries on
 
 **A named model is tried before it is saved.** It is asked to reply "ready", and if it does not, the old one stays and the reason comes back. A typo cannot leave the phone line pointed at a model that does not exist.
 
