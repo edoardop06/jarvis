@@ -432,6 +432,7 @@ MENU = [
     ("effort", "Cambia l'impegno"),
     ("subito", "Manda subito un messaggio mentre sto lavorando"),
     ("ferma", "Interrompi il lavoro in corso"),
+    ("compact", "Riassumi la conversazione per liberare memoria"),
     ("clear", "Dimentica la conversazione e riparti da zero"),
     ("help", "Come si usa"),
 ]
@@ -1060,7 +1061,7 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
         if first_word == "/ferma":
             LIVE["abort"] = True
             return
-        if first_word in ("/new", "/reset", "/clear", "/model", "/effort", "/agent"):
+        if first_word in ("/new", "/reset", "/clear", "/compact", "/model", "/effort", "/agent"):
             send(chat_id, "Sto lavorando: aspetta che finisca, oppure scrivi /ferma per interrompermi.")
             return
         body = text.partition(" ")[2].strip() if first_word == "/subito" else text
@@ -1107,6 +1108,14 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
             send(chat_id, "Si riparte da zero. Ho dimenticato la conversazione di prima.")
         else:
             send(chat_id, "Si era già ripartiti da zero.")
+        return
+    if attachment is None and text.split()[0] == "/compact":
+        if not load_session(spec["name"]):
+            send(chat_id, "Non c'è ancora una conversazione da riassumere.")
+            return
+        with typing(chat_id):
+            done = ask_agent(spec, text)
+        send(chat_id, f"Fatto, signore. Ho riassunto la conversazione.\n\n{done}"[:600])
         return
     if attachment is None and text.split()[0] == "/model":
         choice = text.partition(" ")[2].strip()
@@ -1195,6 +1204,7 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
                       f"Ti risponde {spec['name']} con "
                       f"{spec.get('model') or 'il modello di default'}.\n"
                       "/model cambia il modello, /effort cambia l'impegno.\n"
+                      "/compact riassume la conversazione per liberare memoria.\n"
                       "/clear dimentica la conversazione e riparte da zero.\n"
                       "/restart ricarica dopo un aggiornamento, anche se lo fa da solo.\n"
                       "/stop chiude la sessione sul computer.")
