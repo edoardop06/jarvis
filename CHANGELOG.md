@@ -10,6 +10,12 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.24 (2026-12-04)
+
+**Added**
+
+- **Dal telefono si può scrivere mentre l'agente sta lavorando.** Prima un messaggio mandato durante un lavoro lungo restava in coda fino alla fine. Ora entra subito nello stesso lavoro: l'agente lo legge al primo passo utile e può cambiare rotta. Basta scrivere o dettare il messaggio come al solito; compare un occhio sul messaggio per dire che è arrivato. Nel menu ci sono due comandi nuovi: /subito (manda un messaggio al lavoro in corso) e /ferma (lo interrompe). Mentre si lavora, /model, /effort, /agent e /clear aspettano la fine. Vale per Claude; Codex resta come prima.
+
 ## Jarvis v1.23 (2026-12-04)
 
 **Changed**

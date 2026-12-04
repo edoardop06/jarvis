@@ -56,10 +56,12 @@ import json
 import os
 import re
 import shutil
+import queue
 import subprocess
 import sys
 import tempfile
 import threading
+import types
 import uuid
 import time
 import urllib.error
@@ -428,6 +430,8 @@ MENU = [
     ("restart", "Ricarica Jarvis"),
     ("model", "Cambia il modello"),
     ("effort", "Cambia l'impegno"),
+    ("subito", "Manda subito un messaggio mentre sto lavorando"),
+    ("ferma", "Interrompi il lavoro in corso"),
     ("clear", "Dimentica la conversazione e riparti da zero"),
     ("help", "Come si usa"),
 ]
@@ -775,8 +779,137 @@ def thread_id_from(stream: str) -> Optional[str]:
     return None
 
 
+# Il lavoro in corso, se c'è. Mentre Claude lavora il bot continua ad ascoltare
+# Telegram: un messaggio che arriva in quel momento entra subito nella stessa
+# conversazione (Claude lo legge al primo passo utile) invece di aspettare in
+# coda la fine. `busy` dice a handle() di consegnarlo invece di avviare un
+# secondo lavoro.
+LIVE: Dict[str, Any] = {"proc": None, "busy": False, "closing": False,
+                        "abort": False, "last_inject": 0.0}
+DEFERRED: List[Dict[str, Any]] = []   # arrivati mentre il lavoro si stava chiudendo
+
+
+def inject(text: str) -> bool:
+    """Passa un messaggio al lavoro in corso. False se non è più possibile."""
+    proc = LIVE.get("proc")
+    if not proc or LIVE["closing"] or proc.poll() is not None:
+        return False
+    try:
+        proc.stdin.write(json.dumps({"type": "user", "message": {
+            "role": "user", "content": text}}) + "\n")
+        proc.stdin.flush()
+    except (OSError, ValueError):
+        return False
+    LIVE["last_inject"] = time.time()
+    return True
+
+
+def listen_while_working(spec: Dict[str, Any]) -> None:
+    """Una sbirciata a Telegram mentre l'agente lavora (qualche secondo al massimo)."""
+    try:
+        resp = call("getUpdates", {"offset": load_offset(), "timeout": 3,
+                                   "allowed_updates": json.dumps(["message"])},
+                    timeout=15)
+    except RuntimeError:
+        time.sleep(3)
+        return
+    for update in resp.get("result") or []:
+        save_offset(max(load_offset(), update.get("update_id", 0) + 1))
+        message = update.get("message")
+        if not message:
+            continue
+        try:
+            handle(spec, message, False)
+        except (Stop, Reload):
+            raise
+        except Exception as exc:
+            log(f"error handling a message while working: {type(exc).__name__}: {exc}")
+
+
+def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
+                    payload: str, env: Dict[str, str]) -> Any:
+    """Claude in modalità a flusso: il bot resta in ascolto finché lavora."""
+    proc = subprocess.Popen(
+        [binary, *args, "--input-format", "stream-json",
+         "--output-format", "stream-json", "--verbose"],
+        cwd=str(VAULT), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, env=env)
+    events: "queue.Queue[Optional[str]]" = queue.Queue()
+    errors: List[str] = []
+
+    def read_out() -> None:
+        for line in proc.stdout:
+            events.put(line)
+        events.put(None)
+
+    def read_err() -> None:
+        for line in proc.stderr:
+            errors.append(line)
+
+    threading.Thread(target=read_out, daemon=True).start()
+    threading.Thread(target=read_err, daemon=True).start()
+    LIVE.update(proc=proc, busy=True, closing=False, abort=False, last_inject=0.0)
+    text = ""
+    is_error = False
+    result_at = 0.0
+    deadline = time.time() + AGENT_TIMEOUT
+    ended = False
+    try:
+        proc.stdin.write(json.dumps({"type": "user", "message": {
+            "role": "user", "content": payload}}) + "\n")
+        proc.stdin.flush()
+        while not ended:
+            while True:  # tutto quello che il lavoro ha scritto nel frattempo
+                try:
+                    line = events.get_nowait()
+                except queue.Empty:
+                    break
+                if line is None:
+                    ended = True
+                    break
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get("type") == "assistant":
+                    result_at = 0.0  # è ripartito: un messaggio è entrato prima della fine
+                elif event.get("type") == "result":
+                    text = str(event.get("result") or text)
+                    is_error = bool(event.get("is_error"))
+                    result_at = time.time()
+            if ended:
+                break
+            if LIVE["abort"]:
+                proc.kill()
+                return types.SimpleNamespace(returncode=0, stdout="Interrotto. Dimmi cosa fare adesso.",
+                                             stderr="")
+            if time.time() > deadline:
+                proc.kill()
+                raise subprocess.TimeoutExpired(binary, AGENT_TIMEOUT)
+            if result_at and not LIVE["closing"]:
+                # Un messaggio mandato proprio mentre finiva potrebbe non essere
+                # stato letto: si aspetta qualche secondo prima di chiudere.
+                grace = 6 if time.time() - LIVE["last_inject"] < 10 else 0
+                if time.time() - result_at >= grace:
+                    LIVE["closing"] = True
+                    try:
+                        proc.stdin.close()
+                    except OSError:
+                        pass
+            listen_while_working(spec)
+        proc.wait(timeout=30)
+    finally:
+        LIVE.update(proc=None, busy=False, closing=False, abort=False)
+        if proc.poll() is None:
+            proc.kill()
+    code = proc.returncode or 0
+    if is_error and not text:
+        code = code or 1
+    return types.SimpleNamespace(returncode=code, stdout=text, stderr="".join(errors))
+
+
 def ask_agent(spec: Dict[str, Any], prompt: str,
-              image: Optional[Path] = None) -> str:
+              image: Optional[Path] = None, live: bool = False) -> str:
     """Hand one message to the agent, in the vault, and return what it said."""
     lowered = prompt.lower()
     unrestricted = full_access()
@@ -820,8 +953,11 @@ def ask_agent(spec: Dict[str, Any], prompt: str,
         # part of the task: the first test had the agent answer a question about
         # the calling terminal's heredoc instead of the message. Feeding stdin
         # deliberately closes both holes.
-        r = subprocess.run([binary, *args], cwd=str(VAULT), input=payload, env=env,
-                           capture_output=True, text=True, timeout=AGENT_TIMEOUT)
+        if live and spec["name"] == "claude":
+            r = run_claude_live(spec, binary, args, payload, env)
+        else:
+            r = subprocess.run([binary, *args], cwd=str(VAULT), input=payload, env=env,
+                               capture_output=True, text=True, timeout=AGENT_TIMEOUT)
     except subprocess.TimeoutExpired:
         return (f"Mi sono fermato: il lavoro andava avanti da più di {AGENT_TIMEOUT // 3600} ore "
                 "senza finire. Quello che avevo fatto è salvato; scrivimi «continua» e riprendo da lì.")
@@ -916,6 +1052,43 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
     if not text:
         send(chat_id, "Messaggio vuoto. Manda un testo, una foto o un file.")
         return
+    first_word = text.split()[0] if text else ""
+    if LIVE["busy"] and text not in ("/restart", "/reload", "/stop", "/quit",
+                                      "/version", "/v", "/start", "/help"):
+        # Sto già lavorando: il messaggio non parte come lavoro nuovo, entra in
+        # quello in corso.
+        if first_word == "/ferma":
+            LIVE["abort"] = True
+            return
+        if first_word in ("/new", "/reset", "/clear", "/model", "/effort", "/agent"):
+            send(chat_id, "Sto lavorando: aspetta che finisca, oppure scrivi /ferma per interrompermi.")
+            return
+        body = text.partition(" ")[2].strip() if first_word == "/subito" else text
+        if not body:
+            send(chat_id, "Scrivi /subito seguito dal messaggio, oppure manda direttamente il messaggio: "
+                          "lo leggo al primo passo utile.")
+            return
+        framed = ("Messaggio nuovo del proprietario, arrivato mentre lavoravi. Leggilo subito e, "
+                  "se cambia qualcosa, cambia rotta; rispondi a tutto alla fine.\n\n" + body)
+        if inject(framed):
+            log(f"INJECTED from {name}: {body[:200]}")
+            try:  # un occhio sul messaggio: ricevuto, senza riempire la chat
+                call("setMessageReaction", {"chat_id": chat_id, "message_id": message.get("message_id"),
+                                            "reaction": json.dumps([{"type": "emoji", "emoji": "\U0001F440"}])})
+            except RuntimeError:
+                pass
+        else:
+            DEFERRED.append({"chat": message.get("chat"), "from": message.get("from"), "text": body})
+        return
+    if first_word == "/ferma":
+        send(chat_id, "Non sto lavorando a niente in questo momento.")
+        return
+    if first_word == "/subito":
+        text = text.partition(" ")[2].strip()
+        if not text:
+            send(chat_id, "Scrivi /subito seguito dal messaggio. Mentre lavoro lo leggo "
+                          "al primo passo utile, senza aspettare che finisca.")
+            return
     if attachment is None and text in ("/version", "/v"):
         send(chat_id, f"Motore {system_version()}, {spec['name']} con "
                       f"{spec.get('model') or 'il modello di default'}.\n\n"
@@ -1038,7 +1211,8 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
     with typing(chat_id):
         image = attachment if (attachment and
                                attachment.suffix.lower() in IMAGE_SUFFIXES) else None
-        reply = ask_agent(dict(spec, model=once) if once else spec, text, image=image)
+        reply = ask_agent(dict(spec, model=once) if once else spec, text,
+                           image=image, live=True)
     if not reply.strip():
         # An empty agent result used to become an empty Telegram bubble. Silence
         # is clearer and lets the next owner message continue the thread normally.
@@ -1080,6 +1254,7 @@ def main() -> int:
     started_with = source_stamp()
     offset = load_offset()
     while True:
+        offset = max(offset, load_offset())  # può essere avanzato mentre lavoravo
         try:
             resp = call("getUpdates",
                         {"offset": offset, "timeout": POLL_TIMEOUT,
@@ -1115,15 +1290,20 @@ def main() -> int:
             message = update.get("message")
             if not message:
                 continue
-            try:
-                handle(spec, message, args.pair)
-            except Stop:
-                log("stopped by request.")
-                return 0
-            except Reload:
-                reload_self()
-            except Exception as exc:  # one bad message must not end the session
-                log(f"error handling a message: {type(exc).__name__}: {exc}")
+            queue_now = [message]
+            while queue_now:
+                try:
+                    handle(spec, queue_now.pop(0), args.pair)
+                except Stop:
+                    log("stopped by request.")
+                    return 0
+                except Reload:
+                    reload_self()
+                except Exception as exc:  # one bad message must not end the session
+                    log(f"error handling a message: {type(exc).__name__}: {exc}")
+                # Messaggi arrivati proprio mentre il lavoro finiva.
+                queue_now.extend(DEFERRED)
+                DEFERRED.clear()
 
         if not args.pair and source_stamp() != started_with:
             reload_self()
