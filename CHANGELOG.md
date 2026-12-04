@@ -10,6 +10,12 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.23 (2026-12-04)
+
+**Changed**
+
+- **Il bot di Telegram lascia lavorare l'agente fino a tre ore, non più dieci minuti.** Un lavoro lungo (un video da generare, un programma da provare) veniva interrotto a metà dopo dieci minuti, e al telefono arrivava "Ho rinunciato" anche se l'agente stava ancora lavorando. Ora si ferma solo un agente davvero bloccato da tre ore, e il messaggio dice com'è andata e come riprendere.
+
 ## Jarvis v1.22 (2026-12-03)
 
 **Changed**

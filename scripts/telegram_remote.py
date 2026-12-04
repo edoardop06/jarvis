@@ -80,7 +80,9 @@ LOG_FILE = VAULT / "logs" / "telegram_remote.log"
 STATE_FILE = VAULT / "logs" / "telegram_state.json"
 
 POLL_TIMEOUT = 25          # Telegram long-poll; the connection is held open.
-AGENT_TIMEOUT = 600        # A real task can take minutes. Beyond this, give up.
+AGENT_TIMEOUT = 10800      # A real task (a video render, a long build) can take an hour or more.
+                           # Ten minutes cut real work in half and told the owner it had been
+                           # abandoned. Three hours only stops an agent that is truly stuck.
 MAX_MESSAGE_CHARS = 4000   # Telegram's hard limit is 4096; leave room.
 MAX_PROMPT_CHARS = 4000
 BACKLOG_CAP = 5            # Messages queued while busy; older ones are dropped.
@@ -821,8 +823,8 @@ def ask_agent(spec: Dict[str, Any], prompt: str,
         r = subprocess.run([binary, *args], cwd=str(VAULT), input=payload, env=env,
                            capture_output=True, text=True, timeout=AGENT_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return (f"Ho rinunciato dopo {AGENT_TIMEOUT // 60} minuti. Il lavoro potrebbe "
-                "essere rimasto a metà: controlla `git status` dal computer.")
+        return (f"Mi sono fermato: il lavoro andava avanti da più di {AGENT_TIMEOUT // 3600} ore "
+                "senza finire. Quello che avevo fatto è salvato; scrivimi «continua» e riprendo da lì.")
     except OSError as exc:
         return f"Non sono riuscito ad avviare l'agente: {exc}"
     finally:
