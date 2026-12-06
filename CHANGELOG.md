@@ -10,6 +10,12 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.25 (2026-12-06)
+
+**Added**
+
+- **Il bot di Telegram ti dice subito che ha preso il messaggio.** Appena arriva un messaggio compare un occhio sopra, senza scrivere niente in chat. Se il lavoro dura più di mezzo minuto, arriva una sola riga: "Ci sto lavorando, signore. È un lavoro lungo: ti scrivo appena ho finito." Le risposte veloci restano come prima, senza righe in più.
+
 ## Jarvis v1.24 (2026-12-04)
 
 **Added**

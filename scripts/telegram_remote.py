@@ -89,6 +89,7 @@ MAX_MESSAGE_CHARS = 4000   # Telegram's hard limit is 4096; leave room.
 MAX_PROMPT_CHARS = 4000
 BACKLOG_CAP = 5            # Messages queued while busy; older ones are dropped.
 TYPING_REFRESH = 4         # Telegram clears "typing" after about five seconds.
+SLOW_NOTICE_AFTER = 30     # Seconds of work after which the owner is told, once, that a long job started.
 
 # Which agent answers the phone. Set `remote_agent` in vault.config.json to a
 # key of AGENTS below. Claude is the default because its containment is the
@@ -490,6 +491,45 @@ def typing(chat_id: int):
     finally:
         done.set()
         thread.join(timeout=2)
+
+def react_seen(chat_id: int, message_id: Optional[int]) -> None:
+    """Put a small eye on the owner's message the moment it is picked up.
+
+    Silent and instant: the owner sees the message arrived without a line of
+    clutter in the chat. A failure is cosmetic and is swallowed.
+    """
+    if not message_id:
+        return
+    try:
+        call("setMessageReaction", {"chat_id": chat_id, "message_id": message_id,
+                                    "reaction": json.dumps([{"type": "emoji", "emoji": "\U0001F440"}])})
+    except RuntimeError:
+        pass
+
+
+@contextlib.contextmanager
+def slow_notice(chat_id: int, delay: float = SLOW_NOTICE_AFTER):
+    """Tell the owner, once, if the work is taking longer than a quick answer.
+
+    A quick answer arrives before the timer fires and nothing extra is sent.
+    A long job (a video, a build) gets one short line after `delay` seconds,
+    so the owner is never left wondering whether the message was lost.
+    """
+    done = threading.Event()
+
+    def wait_then_tell() -> None:
+        if not done.wait(delay):
+            try:
+                send(chat_id, "Ci sto lavorando, signore. È un lavoro lungo: ti scrivo appena ho finito.")
+            except RuntimeError:
+                pass
+
+    thread = threading.Thread(target=wait_then_tell, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
 
 
 INBOX = VAULT / "Ideaverse" / "Inbox"
@@ -1218,7 +1258,8 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
     once = one_message_model(spec, text)
     if once:
         log(f"this message only: {once}")
-    with typing(chat_id):
+    react_seen(chat_id, message.get("message_id"))
+    with typing(chat_id), slow_notice(chat_id):
         image = attachment if (attachment and
                                attachment.suffix.lower() in IMAGE_SUFFIXES) else None
         reply = ask_agent(dict(spec, model=once) if once else spec, text,
