@@ -828,6 +828,10 @@ def thread_id_from(stream: str) -> Optional[str]:
 LIVE: Dict[str, Any] = {"proc": None, "busy": False, "closing": False,
                         "abort": False, "last_inject": 0.0}
 DEFERRED: List[Dict[str, Any]] = []   # arrivati mentre il lavoro si stava chiudendo
+# Messaggi consegnati al lavoro in corso ma non ancora letti dall'agente:
+# (testo consegnato, chat, id del messaggio). L'occhio si mette solo quando
+# l'agente li restituisce davvero come letti (vedi run_claude_live).
+UNREAD: List[tuple] = []
 
 
 def inject(text: str) -> bool:
@@ -872,7 +876,7 @@ def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
     """Claude in modalità a flusso: il bot resta in ascolto finché lavora."""
     proc = subprocess.Popen(
         [binary, *args, "--input-format", "stream-json",
-         "--output-format", "stream-json", "--verbose"],
+         "--output-format", "stream-json", "--verbose", "--replay-user-messages"],
         cwd=str(VAULT), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True, env=env)
     events: "queue.Queue[Optional[str]]" = queue.Queue()
@@ -890,6 +894,7 @@ def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
     threading.Thread(target=read_out, daemon=True).start()
     threading.Thread(target=read_err, daemon=True).start()
     LIVE.update(proc=proc, busy=True, closing=False, abort=False, last_inject=0.0)
+    UNREAD.clear()
     text = ""
     is_error = False
     result_at = 0.0
@@ -912,7 +917,15 @@ def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
                     event = json.loads(line)
                 except ValueError:
                     continue
-                if event.get("type") == "assistant":
+                if event.get("type") == "user" and event.get("isReplay"):
+                    # L'agente ha preso in carico questo messaggio: adesso sì, l'occhio.
+                    said = (event.get("message") or {}).get("content")
+                    for item in list(UNREAD):
+                        if item[0] == said:
+                            UNREAD.remove(item)
+                            react_seen(item[1], item[2])
+                            break
+                elif event.get("type") == "assistant":
                     result_at = 0.0  # è ripartito: un messaggio è entrato prima della fine
                 elif event.get("type") == "result":
                     text = str(event.get("result") or text)
@@ -941,6 +954,7 @@ def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
         proc.wait(timeout=30)
     finally:
         LIVE.update(proc=None, busy=False, closing=False, abort=False)
+        UNREAD.clear()
         if proc.poll() is None:
             proc.kill()
     code = proc.returncode or 0
@@ -1113,11 +1127,9 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
                   "se cambia qualcosa, cambia rotta; rispondi a tutto alla fine.\n\n" + body)
         if inject(framed):
             log(f"INJECTED from {name}: {body[:200]}")
-            try:  # un occhio sul messaggio: ricevuto, senza riempire la chat
-                call("setMessageReaction", {"chat_id": chat_id, "message_id": message.get("message_id"),
-                                            "reaction": json.dumps([{"type": "emoji", "emoji": "\U0001F440"}])})
-            except RuntimeError:
-                pass
+            # Niente occhio adesso: il messaggio è solo consegnato. L'occhio
+            # arriva quando l'agente lo legge davvero.
+            UNREAD.append((framed, chat_id, message.get("message_id")))
         else:
             DEFERRED.append({"chat": message.get("chat"), "from": message.get("from"), "text": body})
         return

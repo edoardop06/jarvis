@@ -10,6 +10,12 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.26 (2026-12-06)
+
+**Changed**
+
+- **L'occhio sul messaggio ora vuol dire "l'ho letto davvero".** Prima, se mandavi un secondo messaggio mentre l'agente lavorava, l'occhio compariva subito, ma l'agente lo leggeva solo al primo passo utile, magari mezzo minuto dopo. Ora l'occhio compare solo nel momento in cui l'agente prende in carico quel messaggio. Provato con un lavoro lungo: messaggio consegnato al secondo 9, occhio al secondo 13,8, cioè quando l'agente l'ha letto.
+
 ## Jarvis v1.25 (2026-12-06)
 
 **Added**
