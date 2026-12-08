@@ -10,6 +10,12 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.27 (2026-12-08)
+
+**Added**
+
+- **Dal telefono si vede cosa sta facendo l'agente, come nel terminale.** Mentre lavora compare un solo messaggio, senza suoneria, che si aggiorna sul posto: tempo trascorso, numero di passi, e le ultime righe con i comandi usati, i file letti o modificati e le frasi che l'agente scrive fra un passo e l'altro. Si capisce così se il lavoro va avanti o si è fermato; a lavoro finito il titolo diventa "Fatto in ...". La risposta finale arriva come prima, in un messaggio a parte. Il comando /passi mostra lo stato, /passi off nasconde i passi e /passi on li rimette.
+
 ## Jarvis v1.26 (2026-12-06)
 
 **Changed**

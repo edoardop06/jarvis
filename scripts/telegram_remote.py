@@ -433,6 +433,7 @@ MENU = [
     ("effort", "Cambia l'impegno"),
     ("subito", "Manda subito un messaggio mentre sto lavorando"),
     ("ferma", "Interrompi il lavoro in corso"),
+    ("passi", "Mostra o nascondi i passi del lavoro"),
     ("compact", "Riassumi la conversazione per liberare memoria"),
     ("clear", "Dimentica la conversazione e riparti da zero"),
     ("help", "Come si usa"),
@@ -871,6 +872,102 @@ def listen_while_working(spec: Dict[str, Any]) -> None:
             log(f"error handling a message while working: {type(exc).__name__}: {exc}")
 
 
+CURRENT_CHAT: Dict[str, Any] = {"id": None}
+STEP_LINES = 14        # Quante righe restano visibili nel messaggio dei passi.
+STEP_MIN_GAP = 3.0     # Secondi minimi fra una modifica e l'altra (limite di Telegram).
+
+
+def steps_enabled() -> bool:
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        return bool(state.get("steps", True))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def describe_step(block: Dict[str, Any]) -> str:
+    """Una riga per uno strumento usato dall'agente, come la mostra il terminale."""
+    name = str(block.get("name") or "?")
+    inp = block.get("input") or {}
+    detail = ""
+    if name == "Bash":
+        detail = str(inp.get("description") or inp.get("command") or "")
+    elif name in ("Read", "Edit", "Write", "NotebookEdit"):
+        detail = Path(str(inp.get("file_path") or "")).name
+    elif name in ("Grep", "Glob"):
+        detail = str(inp.get("pattern") or "")
+    elif name in ("Agent", "Task"):
+        detail = str(inp.get("description") or inp.get("subagent_type") or "")
+    elif name == "WebSearch":
+        detail = str(inp.get("query") or "")
+    elif name == "WebFetch":
+        detail = str(inp.get("url") or "")
+    elif name == "Skill":
+        detail = str(inp.get("skill") or "")
+    detail = " ".join(detail.split())[:90]
+    return f"{name}: {detail}" if detail else name
+
+
+class StepFeed:
+    """Un solo messaggio che si aggiorna mentre l'agente lavora.
+
+    Chi usa Claude Code dal terminale vede ogni comando; da Telegram arrivava
+    solo la risposta finale. Qui i passi finiscono in un messaggio modificato sul
+    posto (senza suoneria), con il tempo trascorso, così si capisce se il lavoro
+    va avanti o si è fermato."""
+
+    def __init__(self, chat_id: Optional[int]) -> None:
+        self.chat_id = chat_id
+        self.lines: List[str] = []
+        self.count = 0
+        self.message_id: Optional[int] = None
+        self.started = time.time()
+        self.last_edit = 0.0
+        self.dirty = False
+        self.on = bool(chat_id) and steps_enabled()
+
+    def add(self, line: str) -> None:
+        if not self.on:
+            return
+        self.lines.append(line)
+        self.dirty = True
+
+    def add_step(self, line: str) -> None:
+        self.count += 1
+        self.add(line)
+
+    def _text(self, final: bool) -> str:
+        secs = int(time.time() - self.started)
+        elapsed = f"{secs // 60}m{secs % 60:02d}s" if secs >= 60 else f"{secs}s"
+        head = (f"Fatto in {elapsed}, {self.count} passi" if final
+                else f"Al lavoro da {elapsed}, {self.count} passi")
+        body = self.lines[-STEP_LINES:]
+        more = "...\n" if len(self.lines) > STEP_LINES else ""
+        return (head + "\n\n" + more + "\n".join(body))[:3900]
+
+    def flush(self, final: bool = False) -> None:
+        if not self.on or not self.lines:
+            return
+        now = time.time()
+        if not final and now - self.last_edit < STEP_MIN_GAP:
+            return
+        if not final and not self.dirty and now - self.last_edit < 15:
+            return  # niente di nuovo: il tempo si aggiorna solo ogni 15 secondi
+        self.last_edit = now
+        self.dirty = False
+        text = self._text(final)
+        try:
+            if self.message_id is None:
+                resp = call("sendMessage", {"chat_id": self.chat_id, "text": text,
+                                            "disable_notification": "true"})
+                self.message_id = (resp.get("result") or {}).get("message_id")
+            else:
+                call("editMessageText", {"chat_id": self.chat_id,
+                                         "message_id": self.message_id, "text": text})
+        except RuntimeError as exc:
+            log(f"step feed: {exc}")
+
+
 def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
                     payload: str, env: Dict[str, str]) -> Any:
     """Claude in modalità a flusso: il bot resta in ascolto finché lavora."""
@@ -900,6 +997,7 @@ def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
     result_at = 0.0
     deadline = time.time() + AGENT_TIMEOUT
     ended = False
+    feed = StepFeed(CURRENT_CHAT.get("id"))
     try:
         proc.stdin.write(json.dumps({"type": "user", "message": {
             "role": "user", "content": payload}}) + "\n")
@@ -927,10 +1025,18 @@ def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
                             break
                 elif event.get("type") == "assistant":
                     result_at = 0.0  # è ripartito: un messaggio è entrato prima della fine
+                    for block in (event.get("message") or {}).get("content") or []:
+                        if not isinstance(block, dict):
+                            continue
+                        if block.get("type") == "tool_use":
+                            feed.add_step(describe_step(block))
+                        elif block.get("type") == "text" and str(block.get("text") or "").strip():
+                            feed.add("> " + " ".join(str(block["text"]).split())[:140])
                 elif event.get("type") == "result":
                     text = str(event.get("result") or text)
                     is_error = bool(event.get("is_error"))
                     result_at = time.time()
+            feed.flush()
             if ended:
                 break
             if LIVE["abort"]:
@@ -953,6 +1059,7 @@ def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
             listen_while_working(spec)
         proc.wait(timeout=30)
     finally:
+        feed.flush(final=True)
         LIVE.update(proc=None, busy=False, closing=False, abort=False)
         UNREAD.clear()
         if proc.poll() is None:
@@ -1108,7 +1215,7 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
         send(chat_id, "Messaggio vuoto. Manda un testo, una foto o un file.")
         return
     first_word = text.split()[0] if text else ""
-    if LIVE["busy"] and text not in ("/restart", "/reload", "/stop", "/quit",
+    if LIVE["busy"] and first_word != "/passi" and text not in ("/restart", "/reload", "/stop", "/quit",
                                       "/version", "/v", "/start", "/help"):
         # Sto già lavorando: il messaggio non parte come lavoro nuovo, entra in
         # quello in corso.
@@ -1135,6 +1242,15 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
         return
     if first_word == "/ferma":
         send(chat_id, "Non sto lavorando a niente in questo momento.")
+        return
+    if first_word == "/passi":
+        arg = text.partition(" ")[2].strip().lower()
+        if arg in ("on", "si", "sì", "acceso", "mostra"):
+            _update_state(lambda st: st.__setitem__("steps", True))
+        elif arg in ("off", "no", "spento", "nascondi"):
+            _update_state(lambda st: st.__setitem__("steps", False))
+        send(chat_id, "Passi del lavoro: " + ("visibili" if steps_enabled() else "nascosti")
+             + ". Scrivi /passi on oppure /passi off per cambiare.")
         return
     if first_word == "/subito":
         text = text.partition(" ")[2].strip()
@@ -1271,6 +1387,7 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
     if once:
         log(f"this message only: {once}")
     react_seen(chat_id, message.get("message_id"))
+    CURRENT_CHAT["id"] = chat_id
     with typing(chat_id), slow_notice(chat_id):
         image = attachment if (attachment and
                                attachment.suffix.lower() in IMAGE_SUFFIXES) else None
