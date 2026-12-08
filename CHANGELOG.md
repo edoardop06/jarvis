@@ -10,6 +10,12 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.28 (2026-12-08)
+
+**Changed**
+
+- **I passi del lavoro spariscono quando arriva la risposta.** Il messaggio con i comandi e il tempo trascorso resta visibile finché l'agente lavora e viene cancellato appena il lavoro finisce, così in chat rimane solo la risposta.
+
 ## Jarvis v1.27 (2026-12-08)
 
 **Added**

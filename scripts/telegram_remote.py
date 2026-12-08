@@ -914,7 +914,7 @@ class StepFeed:
     Chi usa Claude Code dal terminale vede ogni comando; da Telegram arrivava
     solo la risposta finale. Qui i passi finiscono in un messaggio modificato sul
     posto (senza suoneria), con il tempo trascorso, così si capisce se il lavoro
-    va avanti o si è fermato."""
+    va avanti o si è fermato. A lavoro finito viene cancellato."""
 
     def __init__(self, chat_id: Optional[int]) -> None:
         self.chat_id = chat_id
@@ -944,6 +944,16 @@ class StepFeed:
         body = self.lines[-STEP_LINES:]
         more = "...\n" if len(self.lines) > STEP_LINES else ""
         return (head + "\n\n" + more + "\n".join(body))[:3900]
+
+    def clear(self) -> None:
+        """A lavoro finito il messaggio dei passi sparisce: resta solo la risposta."""
+        if self.message_id is None:
+            return
+        try:
+            call("deleteMessage", {"chat_id": self.chat_id, "message_id": self.message_id})
+        except RuntimeError as exc:
+            log(f"step feed: {exc}")
+        self.message_id = None
 
     def flush(self, final: bool = False) -> None:
         if not self.on or not self.lines:
@@ -1059,7 +1069,7 @@ def run_claude_live(spec: Dict[str, Any], binary: str, args: List[str],
             listen_while_working(spec)
         proc.wait(timeout=30)
     finally:
-        feed.flush(final=True)
+        feed.clear()
         LIVE.update(proc=None, busy=False, closing=False, abort=False)
         UNREAD.clear()
         if proc.poll() is None:
