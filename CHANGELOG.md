@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.29 (2026-12-08)
+
+**Added**
+
+- **Una pagina sulla privacy pronta per collegare Jarvis a Google.** Per pubblicare il proprio collegamento a Google (così l'accesso non scade ogni sette giorni), Google chiede l'indirizzo di una pagina principale e di una pagina sulla privacy. Ora ci sono: come pagina principale si può usare quella del progetto su GitHub, come pagina sulla privacy `docs/PRIVACY.md`, che spiega che i dati restano sulla macchina di chi usa Jarvis e non vanno a nessun altro.
+
+---
+
 ## Jarvis v1.28 (2026-12-08)
 
 **Changed**
