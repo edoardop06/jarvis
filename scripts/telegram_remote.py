@@ -1199,11 +1199,11 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
                               "attiva sul computer, o la registrazione era "
                               "muta. Vedi Telegram Remote.md.")
                 return
-            log(f"transcribed: {spoken[:150]}")
+            log(f"transcribed: {spoken}")
             raw = spoken
             with typing(chat_id):
                 spoken = polish_transcription(spoken, spec)
-            log(f"polished: {spoken[:150]}")
+            log(f"polished: {spoken}")
             # Echoed back because a wrong transcription otherwise looks like the
             # agent misunderstanding, and the owner cannot tell which happened.
             # `telegram_voice_echo: false` in vault.config.json turns it off, for an owner
@@ -1215,6 +1215,11 @@ def handle(spec: Optional[Dict[str, Any]], message: Dict[str, Any],
                 # The rewrite is what the owner meant; the raw words stay beside it
                 # so the agent can catch a rewrite that changed something.
                 text += f"\n\n(Voice note. Raw transcription, for checking only: {raw})"
+            # The audio is no longer needed: the words are now the message, and the
+            # full transcription is in the log above. Kept, every voice note would
+            # sit in the inbox and travel through every sync, far heavier than its
+            # text. Only an audio that could not be transcribed stays (see above).
+            attachment.unlink(missing_ok=True)
             attachment = None  # a voice note is a message, not a file to read
         else:
             text = (f"È appena arrivato un allegato, salvato in "
