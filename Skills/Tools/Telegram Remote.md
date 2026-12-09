@@ -221,7 +221,7 @@ It goes to the inbox rather than a temp folder deliberately. A photo of a letter
 
 Speak instead of typing. The recording is transcribed on the machine running the bridge, tidied up by a small model, and the agent answers it. Verified end to end by the vault's owner on 2026-08-07, from a phone, transcript correct. The steps live in `scripts/voice.py`, so any other bot in the vault can use the same ones.
 
-**A voice note that has been transcribed is deleted.** Its words become the message, and the full transcription is written to `logs/telegram_remote.log`, so only text is kept and synced. An audio that could not be transcribed stays in the Inbox.
+**A voice note that has been transcribed is deleted.** Its words become the message, treated like a typed one, so no audio is kept or synced. An audio that could not be transcribed stays in the Inbox.
 
 **Transcription runs entirely on this machine and nothing is uploaded.** A voice note is often dictated somewhere private, and a local model keeps it that way. It also costs nothing per use.
 

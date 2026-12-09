@@ -14,7 +14,7 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 **Changed**
 
-- **Voice notes sent to the phone bot no longer pile up as audio files.** Once a voice note is transcribed, the audio is deleted and only its text remains: as the message to the agent, and in full in the bot's log. Text weighs a fraction of the audio, so the vault stays light and syncs faster. A voice note that could not be transcribed is still kept.
+- **Voice notes sent to the phone bot no longer pile up as audio files.** Once a voice note is transcribed, the audio is deleted and only its text remains, as the message to the agent. Text weighs a fraction of the audio, so the vault stays light and syncs faster. A voice note that could not be transcribed is still kept.
 
 ---
 
