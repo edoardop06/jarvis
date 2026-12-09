@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.31 (2026-12-09)
+
+**Changed**
+
+- **The five-hour limit on phone conversations from v1.30 is gone.** A conversation starts clean again only after three hours of silence (or `/new`), as before v1.30.
+
+---
+
 ## Jarvis v1.30 (2026-12-09)
 
 **Changed**

@@ -52,7 +52,7 @@ What stays: the sender allowlist above, in full, and git history. The agent is t
 
 ### How long a conversation lasts
 
-Each message continues the same conversation, so it grows and every reply costs more. After three hours of silence the next message starts clean; `"telegram_idle_minutes": 60` in `vault.config.json` makes that one hour. A conversation is also retired five hours after its first message, however lively it is, so a chat that never pauses still starts clean; `"telegram_max_session_minutes": 120` makes that two hours. `/new` from the phone starts clean at once.
+Each message continues the same conversation, so it grows and every reply costs more. After three hours of silence the next message starts clean; `"telegram_idle_minutes": 60` in `vault.config.json` makes that one hour. `/new` from the phone starts clean at once.
 
 ---
 
