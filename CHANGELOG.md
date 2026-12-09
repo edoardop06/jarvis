@@ -10,6 +10,14 @@ Versions are git tags. To see which one you have: `git -C System describe --tags
 
 ---
 
+## Jarvis v1.30 (2026-12-09)
+
+**Changed**
+
+- **A phone conversation now starts over after five hours, even if you keep writing.** Until now it started clean only after three hours of silence, so whoever wrote every hour or two kept one conversation open all day, and every reply cost more than the last. Now it also starts clean five hours after its first message. `"telegram_max_session_minutes"` in `vault.config.json` sets your own limit, for example 120 for two hours.
+
+---
+
 ## Jarvis v1.29 (2026-12-08)
 
 **Added**

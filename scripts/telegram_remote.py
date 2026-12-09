@@ -257,6 +257,21 @@ def idle_reset() -> float:
         return float(minutes) * 60
     return float(SESSION_IDLE_RESET)
 
+
+# Silence alone is not enough: an owner who writes every hour, or a bot that
+# feeds the agent on a schedule, never goes three hours quiet, and the thread
+# grows all day. Past this age the next message starts clean even mid-chat.
+# Overridable with `telegram_max_session_minutes` in vault.config.json.
+SESSION_MAX_AGE = 5 * 3600
+
+
+def max_age() -> float:
+    """Seconds after its first message at which a thread is retired anyway."""
+    minutes = _paths.vault_config().get("telegram_max_session_minutes")
+    if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes > 0:
+        return float(minutes) * 60
+    return float(SESSION_MAX_AGE)
+
 # The agent runs in the vault exactly as it would at the keyboard, so without
 # this it has no idea the answer is going to a phone. It reads the vault's
 # writing rules, which are written for a laptop screen, and replies with
@@ -762,8 +777,11 @@ def load_session(agent: str) -> Optional[str]:
     entry = (state.get("sessions") or {}).get(agent)
     if not entry:
         return None
-    if time.time() - float(entry.get("at", 0)) > idle_reset():
+    now = time.time()
+    if now - float(entry.get("at", 0)) > idle_reset():
         return None  # gone stale; the next message starts clean
+    if now - float(entry.get("started", entry.get("at", 0))) > max_age():
+        return None  # too old, however lively; start clean before it grows further
     return entry.get("id")
 
 
@@ -771,7 +789,10 @@ def save_session(agent: str, session_id: Optional[str]) -> None:
     def change(state):
         sessions = state.setdefault("sessions", {})
         if session_id:
-            sessions[agent] = {"id": session_id, "at": time.time()}
+            now = time.time()
+            previous = sessions.get(agent) or {}
+            started = previous.get("started", now) if previous.get("id") == session_id else now
+            sessions[agent] = {"id": session_id, "at": now, "started": started}
         else:
             sessions.pop(agent, None)
     _update_state(change)
